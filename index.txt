@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="突破訊號">
+<meta name="format-detection" content="telephone=no">
+<title>台股突破訊號偵測</title>
+<meta name="claude:search" content="台股選股篩選工具：輸入股票代號，依葛蘭碧均線突破、三大法人買超與籌碼集中度判斷突破訊號，並畫出收盤價、均線與法人買賣超圖。可自動抓 FinMind 資料，或貼上 FinMind 回傳的資料分析。白底卡片式看盤單。">
+<style>
+/* VOICE 工具感、冷靜；IDEA 盤後看盤單；PICTURE 價格+均線+訊號標記圖；COLOUR 白底深墨，綠買紅賣以台股慣例紅漲綠跌；TYPE 系統字；LAYOUT 上方輸入、下方每檔一張卡 */
+:root{color-scheme:light dark;--bg:#f6f7f9;--card:#fff;--ink:#14181f;--mut:#5f6875;--line:#dde1e7;--up:#e03131;--dn:#2b8a3e;--ma:#f08c00;--acc:#1c64f2}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1216;--card:#181c22;--ink:#e8ebf0;--mut:#97a0ad;--line:#2a3039}}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}button,a{-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Microsoft JhengHei","PingFang TC","Noto Sans TC",system-ui,sans-serif}
+header{padding:20px max(4vw,14px) 8px}
+h1{font-size:26px;margin:0 0 4px}
+.sub{color:var(--mut);font-size:13px;margin:0}
+.band{padding:10px max(4vw,14px)}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+label{font-size:13px;color:var(--mut);display:flex;flex-direction:column;gap:3px}
+input{font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+input[type=number]{width:90px}
+#codes{width:min(420px,100%)}
+#token{width:min(260px,100%)}
+input[type=checkbox]{width:18px;height:18px}
+.chk{flex-direction:row;align-items:center;gap:6px;min-height:40px}
+button{font:inherit;font-size:16px;padding:9px 18px;border:0;border-radius:8px;background:var(--acc);color:#fff;cursor:pointer;min-height:42px}
+button:disabled{opacity:.5}
+details{margin-top:10px}summary{cursor:pointer;color:var(--mut);font-size:14px}
+#msg{margin:8px 0 0;font-size:14px;color:var(--mut);white-space:pre-wrap}
+#msg.err{color:var(--up)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--mut);font-weight:600}
+.scroll{overflow-x:auto}
+.card{margin-top:14px}
+.head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:baseline}
+.head h2{margin:0;font-size:20px}
+.pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:13px;border:1px solid var(--line);margin:2px 4px 2px 0}
+.on{background:var(--up);border-color:var(--up);color:#fff}
+.res{background:#7048e8;border-color:#7048e8;color:#fff}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:10px 0}
+.kv div{background:var(--bg);border-radius:8px;padding:8px 10px}
+.kv b{display:block;font-size:18px}
+.kv span{font-size:12px;color:var(--mut)}
+.fig{position:relative;height:340px;margin:8px 0}
+.fig svg{position:absolute;inset:0;width:100%;height:100%}
+.up{color:var(--up)}.dn{color:var(--dn)}
+.dot{font-weight:700}
+.note{font-size:13px;color:var(--mut)}
+@media(max-width:600px){.fig{height:280px}h1{font-size:22px}.row>label{flex:1 1 calc(50% - 10px)}.row>label input{width:100%}#codes,#token{width:100%}.row>label:has(#codes),.row>label:has(#token){flex-basis:100%}.row>button{flex:1 1 auto}.chk{flex-basis:100%!important}.band{padding-inline:10px}.panel{padding:12px}th,td{padding:6px 5px}}
+</style>
+</head>
+<body>
+<header>
+<h1>台股突破訊號偵測</h1>
+<p class="sub">葛蘭碧突破 × 法人買超 × 籌碼集中。資料來源 FinMind（盤後資料）。僅供篩選參考，不構成投資建議。</p>
+</header>
+
+<div class="band"><div class="panel">
+ <div class="row">
+  <label>股票代號（可多檔，空白或逗號分隔）<input id="codes" value="2330 2317 2454" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"></label>
+  <button id="go">開始偵測</button>
+ </div>
+ <details>
+  <summary>參數設定</summary>
+  <div class="row" style="margin-top:10px">
+   <label>均線天數<input type="number" id="p_ma" value="20" min="5" max="120"></label>
+   <label>均線斜率比較天數<input type="number" id="p_sd" value="5" min="2" max="20"></label>
+   <label>量增倍數（對20日均量）<input type="number" id="p_vm" value="1.5" step="0.1" min="1"></label>
+   <label class="chk"><input type="checkbox" id="p_vq">葛蘭碧突破要求量增</label>
+  </div>
+  <div class="row" style="margin-top:8px">
+   <label>法人連續買超天數<input type="number" id="p_cd" value="3" min="1" max="20"></label>
+   <label>籌碼累計天數 N<input type="number" id="p_n" value="10" min="3" max="60"></label>
+   <label>集中度門檻 %<input type="number" id="p_ct" value="5" step="0.5"></label>
+   <label>共振視窗（天）<input type="number" id="p_w" value="5" min="1" max="20"></label>
+   <label>表格顯示天數<input type="number" id="p_v" value="10" min="5" max="60"></label>
+  </div>
+  <div class="row" style="margin-top:8px">
+   <label>FinMind token（選填，只存在你這台電腦的瀏覽器）<input id="token" type="password" autocomplete="off"></label>
+  </div>
+  <p class="note">不填 token 每小時約可查 300 次（每檔用 4 次）；在 FinMind 免費註冊後填 token 可到 600 次。</p>
+ </details>
+ <p id="msg"></p>
+</div></div>
+
+<div class="band"><details class="panel" id="pastePanel">
+ <summary style="font-size:16px;color:var(--ink);font-weight:600">貼上資料模式（無法自動抓資料時用）</summary>
+ <p class="note" style="margin:0 0 8px">用 claude.ai 連結開啟時，頁面不能自己連外抓資料，請用這裡：在上方輸入一個代號，依序點下面 4 個連結，把開出來的內容全選複製，貼到框裡按「加入」。股價是必要的，其他 3 份缺了就只算那一項。</p>
+ <div id="links" class="row"></div>
+ <textarea id="paste" rows="4" style="width:100%;margin-top:8px;font:inherit;font-size:16px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)" placeholder="把 FinMind 回傳的內容貼在這裡（{&quot;msg&quot;:&quot;success&quot; 開頭）"></textarea>
+ <div class="row" style="margin-top:8px"><button id="add" type="button">加入</button><button id="ana" type="button" disabled>分析這檔</button><button id="clr" type="button" style="background:var(--mut)">清除</button></div>
+ <p id="pmsg" class="note"></p>
+</details></div>
+
+<div class="band" id="sumBox" hidden><div class="panel">
+ <h2 style="margin:0 0 8px;font-size:18px">總覽（最新交易日）</h2>
+ <div class="scroll"><table id="sum"></table></div>
+</div></div>
+
+<div class="band" id="out"></div>
+
+<div class="band"><div class="panel note">
+ <b>訊號定義</b><br>
+ <b>葛蘭碧突破</b>：B1 均線由下彎轉平或上揚，收盤由下往上穿越均線；B2 均線上揚中，股價短暫跌破後再站回；B3 均線上揚、股價回測均線不破（近3日最低價貼近均線2%內）後收紅。可勾選要求當日成交量 ≥ 20日均量 × 倍數。<br>
+ <b>法人買超</b>：三大法人合計當日買超，且連續買超達設定天數，或外資與投信同步買超（土洋同買）。<br>
+ <b>籌碼集中</b>：集中度 =（法人N日累計買超張數 − 融資N日增加張數）÷ N日成交張數。法人吃貨、散戶融資退場時數值變高。達門檻且外資持股比率N日內沒有下降即成立。（券商分點與股權分散表屬 FinMind 付費資料，所以用這個替代指標。）<br>
+ <b>共振</b>：三項訊號在最近「共振視窗」天數內都出現過。
+</div></div>
+
+<script>
+{
+const API='https://api.finmindtrade.com/api/v4/data';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const daysAgo=n=>{const d=new Date();d.setDate(d.getDate()-n);return ymd(d)};
+const fmt=(x,d=0)=>x==null||isNaN(x)?'—':Number(x).toLocaleString('zh-TW',{minimumFractionDigits:d,maximumFractionDigits:d});
+
+/* ---------- 核心計算（純函式） ---------- */
+function sma(a,n){const o=new Array(a.length).fill(null);let s=0;for(let i=0;i<a.length;i++){s+=a[i];if(i>=n)s-=a[i-n];if(i>=n-1)o[i]=s/n}return o}
+
+function analyze(price,inst,margin,share,P){
+ const px=price.filter(r=>r.close>0).sort((a,b)=>a.date<b.date?-1:1);
+ const D=px.map(r=>r.date),C=px.map(r=>r.close),L=px.map(r=>r.min),V=px.map(r=>r.Trading_Volume/1000);
+ const MA=sma(C,P.ma),VA=sma(V,20);
+ const net={},fNet={},tNet={},dNet={};
+ for(const r of inst){const v=(r.buy-r.sell)/1000;net[r.date]=(net[r.date]||0)+v;
+  if(r.name==='Foreign_Investor'||r.name==='Foreign_Dealer_Self')fNet[r.date]=(fNet[r.date]||0)+v;
+  else if(r.name==='Investment_Trust')tNet[r.date]=(tNet[r.date]||0)+v;
+  else dNet[r.date]=(dNet[r.date]||0)+v}
+ const mb={};for(const r of margin)mb[r.date]=r.MarginPurchaseTodayBalance;
+ const fr={};let name='';for(const r of share){fr[r.date]=r.ForeignInvestmentSharesRatio;if(r.stock_name)name=r.stock_name}
+ const slope=i=>(i-P.sd>=0&&MA[i]!=null&&MA[i-P.sd]!=null)?(MA[i]-MA[i-P.sd])/MA[i-P.sd]*100:null;
+ /* B1 前提：均線先前處於下彎（5日前仍下彎，或近 3 倍均線天數內均線曾高出現值 3% 以上） */
+ const fell=i=>{const j=i-P.sd;if(j<0||MA[j]==null)return false;const s0=slope(j);if(s0!=null&&s0<-0.3)return true;
+  let hi=0;for(let k=Math.max(0,j-P.ma*3);k<=j;k++)if(MA[k]!=null&&MA[k]>hi)hi=MA[k];return hi>MA[j]*1.03};
+ const rows=[];let consec=0,lastB3=-99;
+ for(let i=0;i<px.length;i++){
+  const d=D[i],r={date:d,close:C[i],chg:i?C[i]-C[i-1]:null,ma:MA[i],vol:V[i],volR:(i&&VA[i-1])?V[i]/VA[i-1]:null};
+  const s=slope(i),ps=i-P.sd>=0?slope(i-P.sd):null;r.slope=s;
+  const cross=i>0&&MA[i]!=null&&MA[i-1]!=null&&C[i-1]<=MA[i-1]&&C[i]>MA[i];
+  /* 有效突破：收盤高於均線 0.5% 以上，且前 5 日至少 2 日收在均線下（濾掉貼著均線來回震盪） */
+  let below=0;for(let k=Math.max(0,i-5);k<i;k++)if(MA[k]!=null&&C[k]<MA[k])below++;
+  const brk=cross&&C[i]>=MA[i]*1.005&&below>=2;
+  let g='';
+  if(brk&&s!=null&&s>=-0.2&&fell(i))g='B1';
+  else if(brk&&s!=null&&s>0)g='B2';
+  else if(s!=null&&s>0&&i>=8&&MA[i]!=null&&C[i]>MA[i]&&C[i]>C[i-1]&&i-lastB3>5){
+   /* B3：均線上揚，近 3 日回檔 2% 以上、收盤貼近均線（2% 內）但沒跌破，今日收紅 */
+   let held=true,near=false,lo=Infinity,hi=0;
+   for(let k=i-3;k<i;k++){if(MA[k]==null||C[k]<MA[k]){held=false;break}if(C[k]<=MA[k]*1.02)near=true;lo=Math.min(lo,C[k])}
+   for(let k=i-8;k<=i-3;k++)hi=Math.max(hi,C[k]);
+   if(held&&near&&hi>=lo*1.02){g='B3';lastB3=i}}
+  const volOk=r.volR!=null&&r.volR>=P.vm;
+  r.gType=g;r.volOk=volOk;r.gran=!!g&&(!P.vq||g==='B3'||volOk);
+  const n=net[d];r.net=n==null?null:n;r.f=fNet[d]??null;r.t=tNet[d]??null;r.dl=dNet[d]??null;
+  if(n==null)consec=0;else consec=n>0?consec+1:0;r.consec=consec;
+  r.inst=n!=null&&n>0&&(consec>=P.cd||(r.f>0&&r.t>0));
+  r.conc=null;r.frChg=null;r.chip=false;
+  if(i>=P.n){let ns=0,vs=0,ok=true;
+   for(let k=i-P.n+1;k<=i;k++){if(net[D[k]]==null){ok=false;break}ns+=net[D[k]];vs+=V[k]}
+   const m1=mb[d],m0=mb[D[i-P.n]];
+   if(ok&&vs>0&&m1!=null&&m0!=null){r.instN=ns;r.mChg=m1-m0;r.conc=(ns-(m1-m0))/vs*100}
+   if(fr[d]!=null&&fr[D[i-P.n]]!=null)r.frChg=fr[d]-fr[D[i-P.n]];
+   r.chip=r.conc!=null&&r.conc>=P.ct&&(r.frChg==null||r.frChg>=0)}
+  r.score=(r.gran?1:0)+(r.inst?1:0)+(r.chip?1:0);
+  rows.push(r)}
+ const last=rows[rows.length-1]||null;const w=rows.slice(-P.w);
+ const res=w.some(r=>r.gran)&&w.some(r=>r.inst)&&w.some(r=>r.chip);
+ return{name,rows,last,res,mb,fr}
+}
+
+/* ---------- 抓資料 ---------- */
+async function get(ds,id,start,token){
+ const u=API+'?dataset='+ds+'&data_id='+encodeURIComponent(id)+'&start_date='+start;
+ const ac=new AbortController();const t=setTimeout(()=>ac.abort(),25000);
+ let res;
+ try{res=await fetch(u,{signal:ac.signal,headers:token?{Authorization:'Bearer '+token}:{}})}
+ catch(e){
+  if(token){try{res=await fetch(u+'&token='+encodeURIComponent(token),{signal:ac.signal})}catch(e2){throw new Error('NET')}}
+  else throw new Error('NET')}
+ finally{clearTimeout(t)}
+ const j=await res.json().catch(()=>({}));
+ if(j.status!==200)throw new Error('API:'+(j.msg||res.status));
+ return j.data||[]
+}
+
+/* ---------- 畫圖 ---------- */
+function chart(svg,a){
+ const rows=a.rows.slice(-120);if(!rows.length)return;
+ const draw=()=>{
+  const W=svg.clientWidth,H=svg.clientHeight;if(!W||!H)return;
+  const pl=8,pr=W<520?44:56,top=10,ph=H*0.62,gap=10,ih=H-ph-top-gap-18;
+  const xs=i=>pl+(i+0.5)*(W-pl-pr)/rows.length,bw=Math.max(1,(W-pl-pr)/rows.length*0.7);
+  const vals=rows.flatMap(r=>[r.close,r.ma].filter(v=>v!=null));
+  let lo=Math.min(...vals),hi=Math.max(...vals);const pad=(hi-lo)*0.08||1;lo-=pad;hi+=pad;
+  const yp=v=>top+(hi-v)/(hi-lo)*ph;
+  const path=k=>{let s='',pen=false;rows.forEach((r,i)=>{if(r[k]==null){pen=false;return}s+=(pen?'L':'M')+xs(i).toFixed(1)+' '+yp(r[k]).toFixed(1);pen=true});return s};
+  const nets=rows.map(r=>r.net||0),mx=Math.max(1,...nets.map(Math.abs));
+  const y0=top+ph+gap+ih/2,yi=v=>y0-v/mx*(ih/2);
+  let g='';
+  for(let k=0;k<=3;k++){const v=lo+(hi-lo)*k/3,y=yp(v);g+=`<line x1="${pl}" x2="${W-pr}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${W-pr+4}" y="${y+4}" font-size="11" fill="var(--mut)">${fmt(v,v<100?1:0)}</text>`}
+  rows.forEach((r,i)=>{if(r.net==null)return;const y=yi(r.net);g+=`<rect x="${xs(i)-bw/2}" y="${Math.min(y,y0)}" width="${bw}" height="${Math.max(1,Math.abs(y-y0))}" fill="${r.net>=0?'var(--up)':'var(--dn)'}" opacity=".75"/>`});
+  g+=`<line x1="${pl}" x2="${W-pr}" y1="${y0}" y2="${y0}" stroke="var(--line)"/><text x="${W-pr+4}" y="${top+ph+gap+10}" font-size="11" fill="var(--mut)">法人</text>`;
+  g+=`<path d="${path('ma')}" fill="none" stroke="var(--ma)" stroke-width="1.6"/><path d="${path('close')}" fill="none" stroke="var(--ink)" stroke-width="1.4"/>`;
+  rows.forEach((r,i)=>{const x=xs(i);
+   if(r.gran){const y=yp(r.close)+14;g+=`<path d="M${x} ${y-8}l-5 8h10z" fill="var(--up)"/>`}
+   if(r.score>=2){g+=`<circle cx="${x}" cy="${yp(r.close)}" r="${r.score===3?5:3.5}" fill="${r.score===3?'#7048e8':'var(--acc)'}"/>`}});
+  const step=Math.ceil(rows.length/(W<520?4:7));
+  rows.forEach((r,i)=>{if(i%step===0)g+=`<text x="${xs(i)}" y="${H-3}" font-size="11" fill="var(--mut)" text-anchor="middle">${r.date.slice(5)}</text>`});
+  svg.innerHTML=g};
+ draw();new ResizeObserver(draw).observe(svg)
+}
+
+/* ---------- 顯示 ---------- */
+const sig=(b,t)=>`<span class="pill${b?' on':''}">${t}</span>`;
+function card(code,a,P){
+ const L=a.last,el=document.createElement('div');el.className='panel card';
+ if(!L){el.innerHTML=`<div class="head"><h2>${esc(code)}</h2></div><p>查無股價資料，請確認代號。</p>`;return el}
+ const gl=L.gType?`葛蘭碧 ${L.gType}${L.gran?'':'（量不足）'}`:'葛蘭碧突破';
+ const instDate=L.net==null?'（法人資料尚未更新）':'';
+ el.innerHTML=`<div class="head"><h2>${esc(code)} ${esc(a.name)}</h2><span class="note">最新 ${esc(L.date)} ${instDate}</span></div>
+ <div>${sig(L.gran,esc(gl))}${sig(L.inst,'法人買超')}${sig(L.chip,'籌碼集中')}${a.res?'<span class="pill res">近'+P.w+'日三訊號共振</span>':''}</div>
+ <div class="kv">
+  <div><span>收盤 / ${P.ma}日均線</span><b class="${L.chg>0?'up':L.chg<0?'dn':''}">${fmt(L.close,2)}</b><span>均線 ${fmt(L.ma,2)}，斜率 ${fmt(L.slope,2)}%</span></div>
+  <div><span>成交量 / 20日均量</span><b>${fmt(L.vol)} 張</b><span>${fmt(L.volR,2)} 倍</span></div>
+  <div><span>三大法人當日（張）</span><b class="${L.net>0?'up':L.net<0?'dn':''}">${fmt(L.net)}</b><span>外資 ${fmt(L.f)}｜投信 ${fmt(L.t)}｜自營 ${fmt(L.dl)}｜連買 ${L.consec} 天</span></div>
+  <div><span>籌碼集中度（${P.n}日）</span><b>${L.conc==null?'—':fmt(L.conc,2)+'%'}</b><span>法人 ${fmt(L.instN)} 張，融資 ${L.mChg>0?'+':''}${fmt(L.mChg)} 張，外資持股 ${L.frChg==null?'—':(L.frChg>=0?'+':'')+fmt(L.frChg,2)+'pp'}</span></div>
+ </div>
+ <div class="fig"><svg role="img" aria-label="收盤價、均線與法人買賣超"></svg></div>
+ <p class="note">黑線收盤、橙線${P.ma}日均線、紅三角葛蘭碧突破、藍點兩項訊號、紫點三項同時；下方紅綠柱為三大法人買賣超。</p>
+ <div class="scroll"><table><thead><tr><th>日期</th><th>收盤</th><th>量比</th><th>葛蘭碧</th><th>法人(張)</th><th>連買</th><th>集中度%</th><th>分數</th></tr></thead><tbody>
+ ${a.rows.slice(-P.v).reverse().map(r=>`<tr><td>${esc(r.date)}</td><td class="${r.chg>0?'up':r.chg<0?'dn':''}">${fmt(r.close,2)}</td><td>${fmt(r.volR,2)}</td><td>${r.gType?(r.gran?'<span class="dot up">'+r.gType+'</span>':r.gType+'（量不足）'):''}</td><td class="${r.net>0?'up':r.net<0?'dn':''}">${fmt(r.net)}</td><td>${r.consec||''}</td><td class="${r.chip?'up dot':''}">${fmt(r.conc,2)}</td><td>${'●'.repeat(r.score)||'·'}</td></tr>`).join('')}
+ </tbody></table></div>`;
+ chart(el.querySelector('svg'),a);return el
+}
+
+function params(){const n=id=>Number($(id).value);
+ return{ma:n('p_ma'),sd:n('p_sd'),vm:n('p_vm'),vq:$('p_vq').checked,cd:n('p_cd'),n:n('p_n'),ct:n('p_ct'),w:n('p_w'),v:n('p_v')}}
+
+const msg=(t,err)=>{$('msg').textContent=t;$('msg').className=err?'err':''};
+const KEYS=['codes','token','p_ma','p_sd','p_vm','p_cd','p_n','p_ct','p_w','p_v'];
+try{for(const k of KEYS){const v=localStorage.getItem('tbs_'+k);if(v!=null)$(k).value=v}const q=localStorage.getItem('tbs_p_vq');if(q!=null)$('p_vq').checked=q==='1'}catch(e){}
+
+$('go').addEventListener('click',async()=>{
+ const P=params(),token=$('token').value.trim();
+ try{for(const k of KEYS)localStorage.setItem('tbs_'+k,$(k).value);localStorage.setItem('tbs_p_vq',P.vq?'1':'0')}catch(e){}
+ const codes=[...new Set($('codes').value.split(/[\s,，、]+/).map(s=>s.trim()).filter(Boolean))];
+ if(!codes.length){msg('請輸入股票代號',true);return}
+ $('go').disabled=true;$('out').innerHTML='';const sums=[];
+ const pStart=daysAgo(Math.max(200,P.ma*2+120)),cStart=daysAgo(Math.max(150,P.n*2+130));
+ for(let i=0;i<codes.length;i++){const c=codes[i];
+  msg(`抓取中 ${c}（${i+1}/${codes.length}）…`);
+  try{
+   const [price,inst,margin,share]=await Promise.all([
+    get('TaiwanStockPrice',c,pStart,token),get('TaiwanStockInstitutionalInvestorsBuySell',c,cStart,token),
+    get('TaiwanStockMarginPurchaseShortSale',c,cStart,token),get('TaiwanStockShareholding',c,cStart,token)]);
+   const a=analyze(price,inst,margin,share,P);$('out').appendChild(card(c,a,P));sums.push({c,a});
+  }catch(e){
+   const m=e.message==='NET'?(($('pastePanel').open=true),'無法自動抓資料。用 claude.ai 連結開啟時一定會這樣，請改用下方「貼上資料模式」；網路被擋或暫時斷線也會這樣。'):
+    e.message.startsWith('API:')?'FinMind 回應：'+e.message.slice(4)+'（可能是每小時查詢次數用完，可填 token 或稍後再試）':e.message;
+   const el=document.createElement('div');el.className='panel card';el.innerHTML=`<b>${esc(c)}</b>：${esc(m)}`;$('out').appendChild(el)}
+ }
+ sums.sort((x,y)=>(y.a.res-x.a.res)||((y.a.last?.score||0)-(x.a.last?.score||0)));
+ $('sum').innerHTML='<thead><tr><th>股票</th><th>收盤</th><th>葛蘭碧</th><th>法人</th><th>籌碼</th><th>共振</th></tr></thead><tbody>'+
+  sums.map(({c,a})=>{const L=a.last;if(!L)return`<tr><td>${esc(c)}</td><td colspan="5">無資料</td></tr>`;
+   const y=b=>b?'<span class="up dot">●</span>':'·';
+   return`<tr><td>${esc(c)} ${esc(a.name)}</td><td>${fmt(L.close,2)}</td><td>${L.gran?'<span class="up dot">'+L.gType+'</span>':'·'}</td><td>${y(L.inst)}</td><td>${y(L.chip)}</td><td>${a.res?'<span class="pill res">共振</span>':''}</td></tr>`}).join('')+'</tbody>';
+ $('sumBox').hidden=!sums.length;
+ msg(sums.length?`完成 ${sums.length} 檔。法人與融資資料通常傍晚後才更新，盤中看到的是前一交易日。`:'沒有取得任何資料',!sums.length);
+ $('go').disabled=false
+});
+$('codes').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('codes').blur();$('go').click()}});
+/* 打開就自動跑上次的代號（手機加到主畫面後點開即看結果） */
+try{if(localStorage.getItem('tbs_codes'))setTimeout(()=>$('go').click(),300)}catch(e){}
+/* ---------- 貼上資料模式 ---------- */
+const DS=[['TaiwanStockPrice','股價',r=>'close' in r&&'Trading_Volume' in r],['TaiwanStockInstitutionalInvestorsBuySell','三大法人',r=>'buy' in r&&'name' in r],
+ ['TaiwanStockMarginPurchaseShortSale','融資融券',r=>'MarginPurchaseTodayBalance' in r],['TaiwanStockShareholding','外資持股',r=>'ForeignInvestmentSharesRatio' in r]];
+let pasted={},pCode='';
+function pcode(){return($('codes').value.split(/[\s,，、]+/).filter(Boolean)[0]||'').trim()}
+function renderLinks(){const c=pcode(),P=params();
+ if(c!==pCode){pasted={};pCode=c}
+ const pStart=daysAgo(Math.max(200,P.ma*2+120)),cStart=daysAgo(Math.max(150,P.n*2+130));
+ $('links').innerHTML=c?DS.map(([ds,lab],k)=>{const u=API+'?dataset='+ds+'&data_id='+encodeURIComponent(c)+'&start_date='+(k?cStart:pStart);
+  return`<a class="pill${pasted[ds]?' on':''}" target="_blank" rel="noopener" href="${esc(u)}">${k+1}. ${lab}${pasted[ds]?' ✓':''}</a>`}).join(''):'<span class="note">先在上方輸入股票代號</span>';
+ $('ana').disabled=!pasted.TaiwanStockPrice}
+$('codes').addEventListener('input',renderLinks);renderLinks();
+const pm=(t,err)=>{$('pmsg').textContent=t;$('pmsg').style.color=err?'var(--up)':''};
+$('add').addEventListener('click',()=>{
+ const t=$('paste').value.trim();if(!t){pm('框裡是空的',true);return}
+ let j;try{j=JSON.parse(t.slice(t.indexOf('{'),t.lastIndexOf('}')+1))}catch(e){pm('看不懂這段內容，請確認是整頁全選複製（從 { 到 }）',true);return}
+ const data=Array.isArray(j)?j:j.data;
+ if(!Array.isArray(data)){pm('FinMind 回應：'+(j.msg||'沒有資料'),true);return}
+ if(!data.length){pm('這份資料是空的，請確認代號',true);return}
+ const sid=data[0].stock_id;if(sid&&pCode&&String(sid)!==pCode){pm('這份是 '+sid+' 的資料，上方代號是 '+pCode,true);return}
+ const hit=DS.find(d=>d[2](data[0]));if(!hit){pm('認不出是哪一份資料',true);return}
+ pasted[hit[0]]=data;$('paste').value='';renderLinks();
+ const left=DS.filter(d=>!pasted[d[0]]).map(d=>d[1]);pm('已加入「'+hit[1]+'」'+(left.length?'，還可加入：'+left.join('、'):'，4 份都齊了，可以按「分析這檔」'))});
+$('clr').addEventListener('click',()=>{pasted={};$('paste').value='';renderLinks();pm('已清除')});
+$('ana').addEventListener('click',()=>{const P=params();
+ const a=analyze(pasted.TaiwanStockPrice,pasted.TaiwanStockInstitutionalInvestorsBuySell||[],pasted.TaiwanStockMarginPurchaseShortSale||[],pasted.TaiwanStockShareholding||[],P);
+ $('out').innerHTML='';$('out').appendChild(card(pCode,a,P));$('sumBox').hidden=true;
+ const miss=DS.slice(1).filter(d=>!pasted[d[0]]).map(d=>d[1]);
+ msg('已用貼上的資料分析 '+pCode+(miss.length?'（缺：'+miss.join('、')+'，相關訊號不會成立）':''));$('out').scrollIntoView({behavior:'smooth'})});
+window.__core={analyze,sma};
+}
+</script>
+</body>
+</html>
